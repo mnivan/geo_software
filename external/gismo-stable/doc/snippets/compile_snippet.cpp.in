@@ -1,0 +1,9 @@
+#include <gismo.h>
+
+using namespace gismo;
+
+int main(int, char**)
+{
+${snippet_source_code}
+    return 0;
+}

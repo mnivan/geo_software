@@ -1,0 +1,6 @@
+if(PERIDYNO_QT_GUI)
+    set(LIB_DEPENDENCY QtGUI)
+    add_example(xyq xyq LIB_DEPENDENCY)
+    target_link_libraries(xyq PHT)
+    target_compile_definitions(xyq PRIVATE QT_NO_KEYWORDS)
+endif()

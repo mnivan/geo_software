@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(grep -r \"USE_SYSTEM_EIGEN\\\\|GISMO_WITH_EIGEN\\\\|SYSTEM_EIGEN\" /c/Users/Sherman/Desktop/git_project/gismo-stable --include=*.cmake --include=*.txt)",
+      "Bash(grep -r gsEigen:: /c/Users/Sherman/Desktop/git_project/gismo-stable --include=*.h --include=*.hpp --include=*.cpp)",
+      "Bash(grep -r gsEigen /c/Users/Sherman/Desktop/git_project/gismo-stable/src --include=*.h --include=*.hpp -l)",
+      "Bash(ls \"/c/Program Files \\(x86\\)/eigen-3.4.0/signature_of_eigen3_matrix_library\")",
+      "Bash(for f:*)",
+      "Bash(do test:*)",
+      "Bash(echo \"OK: $f\")",
+      "Bash(echo \"MISSING: $f\")",
+      "Bash(done)",
+      "Bash(cmake --install . --config Release)",
+      "Bash(cmake --install . --config Release --prefix \"C:/Users/Sherman/gismo_custom_install\")"
+    ]
+  }
+}

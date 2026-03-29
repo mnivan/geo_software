@@ -1,0 +1,640 @@
+================================================================================
+  gismo_custom 库架构文档 (基于 G+Smo v25.07.0)
+================================================================================
+
+最后更新: 2026-03-24
+
+================================================================================
+目录
+================================================================================
+  1. 项目概览
+  2. 目录结构总览
+  3. CMake 构建系统流程
+  4. 核心源码模块 (src/)
+  5. Eigen 集成机制
+  6. 外部依赖 (external/)
+  7. 可选模块系统 (optional/)
+  8. 插件系统 (plugins/)
+  9. 模板实例化与符号导出机制
+  10. 关键头文件说明
+  11. 重要 CMake 变量一览
+  12. 内置 Eigen 的 G+Smo 定制修改
+
+================================================================================
+1. 项目概览
+================================================================================
+
+  项目名称:     gismo_custom (原名 gismo, 已重命名)
+  CMake 项目名:  project(gismo_custom)
+  版本:          25.07.0
+  语言:          C/C++
+  核心功能:      几何设计 + 数值仿真 (Geometry + Simulation Modules)
+  许可证:        MPL 2.0
+
+  构建产物:
+    - libgismo_custom.so / gismo_custom.dll     (共享库)
+    - libgismo_custom_static.a / .lib           (静态库)
+    - pygismo_custom.so / .pyd                  (Python 绑定, 可选)
+
+================================================================================
+2. 目录结构总览
+================================================================================
+
+  gismo-stable/
+  ├── CMakeLists.txt              # 根构建文件
+  ├── ARCHITECTURE.txt            # 本文档
+  ├── submodules.txt              # 可选子模块列表
+  ├── gismo_lib.pc.in             # pkg-config 模板 (有库)
+  ├── gismo_nolib.pc.in           # pkg-config 模板 (无库)
+  │
+  ├── cmake/                      # CMake 构建模块
+  │   ├── gismo_customUse.cmake       # 可执行文件/模块创建宏
+  │   ├── gismo_customConfig.cmake.in # find_package 配置模板
+  │   ├── gismo_customConfigVersion.cmake.in
+  │   ├── gsConfig.cmake              # 编译器配置
+  │   ├── gsOptions.cmake             # 构建选项定义
+  │   ├── gsLibrary.cmake             # 库目标创建
+  │   ├── gsFetch.cmake               # 子模块下载
+  │   ├── gsInstall.cmake             # 安装规则
+  │   ├── gsDataDir.cmake             # 数据目录
+  │   ├── gsJITConfigXml.cmake        # JIT 编译器配置
+  │   ├── FindEigen3.cmake            # Eigen 查找模块
+  │   ├── FindSuperLU.cmake           # SuperLU 查找
+  │   └── ofa/                        # 架构优化模块
+  │
+  ├── src/                        # 核心源码 (19 个模块)
+  │   ├── gismo.h                     # 主头文件 (客户端 include 此文件)
+  │   ├── CMakeLists.txt              # 模块编译
+  │   ├── gsCore/                     # 核心接口
+  │   ├── gsMatrix/                   # 矩阵 (Eigen 封装)
+  │   ├── gsNurbs/                    # NURBS/B-spline
+  │   ├── gsTensor/                   # 张量操作
+  │   ├── gsHSplines/                 # 层次化样条
+  │   ├── gsMSplines/                 # 流形样条
+  │   ├── gsAssembler/                # PDE 组装器
+  │   ├── gsExpressions/              # 表达式树
+  │   ├── gsPde/                      # PDE 定义
+  │   ├── gsSolver/                   # 线性求解器
+  │   ├── gsMultiGrid/                # 多重网格
+  │   ├── gsIeti/                     # IETI 域分解
+  │   ├── gsOptimizer/                # 优化器
+  │   ├── gsDomain/                   # 域迭代
+  │   ├── gsIO/                       # 文件 I/O
+  │   ├── gsModeling/                 # 几何建模
+  │   ├── gsMesh2/                    # 网格
+  │   ├── gsParallel/                 # MPI 并行
+  │   └── gsUtils/                    # 工具函数
+  │       └── gsMesh/                 # 网格子模块
+  │
+  ├── external/                   # 外部依赖 (详见第 6 节)
+  │   ├── CMakeLists.txt
+  │   ├── gsEigen/                    # 内置 Eigen 副本 (gsEigen 命名空间)
+  │   ├── unsupported/Eigen/          # Eigen 非官方扩展 (G+Smo 专用)
+  │   ├── zlib/                       # 压缩库
+  │   ├── gzstream/                   # gzip 流
+  │   ├── rapidxml/                   # XML 解析
+  │   ├── tclap/                      # 命令行参数
+  │   ├── gsGmp.cmake                 # GMP 配置
+  │   └── gsMpfr.cmake                # MPFR 配置
+  │
+  ├── optional/                   # 可选模块 (git 子模块, 详见第 7 节)
+  │   ├── gsCoDiPack/
+  │   ├── gsHLBFGS/
+  │   ├── gsIpOpt/
+  │   ├── gsJSON/
+  │   ├── gsMultiPrecision/
+  │   ├── gsOpenCascade/
+  │   ├── gsOpennurbs/
+  │   ├── gsOptim/
+  │   ├── gsParasolid/
+  │   ├── gsSpectra/
+  │   ├── gsTrilinos/
+  │   ├── gsUniversal/
+  │   └── gsXBraid/
+  │
+  ├── plugins/                    # 插件 (详见第 8 节)
+  │   ├── gsAxel/
+  │   ├── gsMex/
+  │   └── RhinoTHBSplines/
+  │
+  ├── examples/                   # 示例程序
+  ├── unittests/                  # 单元测试
+  └── doc/                        # 文档
+
+================================================================================
+3. CMake 构建系统流程
+================================================================================
+
+  根 CMakeLists.txt 执行顺序:
+
+  ┌─ 1. CMake 策略设置 & 版本号定义
+  │      gismo_custom_VERSION = 25.07.0
+  │
+  ├─ 2. project(gismo_custom LANGUAGES C CXX)
+  │
+  ├─ 3. Eigen 目录符号链接 (非 Windows, 非系统 Eigen)
+  │      external/gsEigen → build/Eigen
+  │
+  ├─ 4. include(gismo_customUse)   # 宏定义
+  │   include(gsConfig)            # 编译器/类型配置
+  │
+  ├─ 5. include(gsOptions)         # 构建选项
+  │   include(CTest)               # 测试框架
+  │   submodules.txt               # 可选模块列表
+  │
+  ├─ 6. include(gsDataDir)         # 数据路径
+  │   include(gsJITConfigXml)      # JIT 配置
+  │
+  ├─ 7. Eigen 查找 (如果 GISMO_USE_SYSTEM_EIGEN=ON)
+  │      find_package(Eigen3 3.3 REQUIRED)
+  │   设置 GISMO_INCLUDE_DIRS
+  │
+  ├─ 8. add_subdirectory(external)  # 外部库 (zlib, gzstream)
+  │
+  ├─ 9. 可选外部库查找 (MPI, SuperLU, Pardiso, Taucs, Umfpack)
+  │
+  ├─10. add_subdirectory(src)       # 核心模块编译
+  │      → 每个子目录创建一个 OBJECT 库
+  │      → 收集到 gismo_custom_MODULES
+  │
+  ├─11. 子模块获取与配置
+  │      gismo_custom_fetch_module() for each in GISMO_OPTIONAL
+  │      生成 gsConfigExt.h
+  │
+  ├─12. include(gsLibrary)          # 创建库目标
+  │      ├─ gismo_custom_static   (STATIC, 始终创建)
+  │      ├─ gismo_custom          (SHARED, GISMO_BUILD_LIB=ON)
+  │      └─ pygismo_custom        (MODULE, GISMO_WITH_PYBIND11=ON)
+  │
+  ├─13. 文档、插件、单元测试
+  │
+  ├─14. configure_file(gsConfig.h.in → gsConfig.h)
+  │   configure_file(gsExport.h.in → gsExport.h)
+  │
+  ├─15. include(gsInstall)          # 安装规则
+  │
+  └─16. add_subdirectory(examples)  # 示例
+
+  === CMake 变量传递图 ===
+
+  gsConfig.cmake  ─→  GISMO_COEFF_TYPE, GISMO_INDEX_TYPE, 编译器标志
+  gsOptions.cmake ─→  GISMO_BUILD_LIB, GISMO_WITH_*, GISMO_USE_SYSTEM_EIGEN
+  gsFetch.cmake   ─→  gismo_custom_fetch_module() 函数
+  gismo_customUse.cmake ─→ add_gismo_executable() 等宏
+  gsLibrary.cmake ─→  gismo_custom, gismo_custom_static 目标
+
+================================================================================
+4. 核心源码模块 (src/)
+================================================================================
+
+  每个模块作为 OBJECT 库编译, 最终合并到 gismo_custom 共享/静态库中.
+
+  编译定义: gismo_custom_EXPORTS (用于 DLL 导出)
+
+  模块列表:
+
+  gsCore/        核心抽象接口
+    - gsBasis.h           基函数抽象基类
+    - gsGeometry.h        几何体抽象基类
+    - gsFunction.h        函数抽象基类
+    - gsFunctionSet.h     函数集
+    - gsMultiPatch.h      多片几何
+    - gsField.h           场 (几何+数值解)
+    - gsForwardDeclarations.h  前向声明
+    - gsLinearAlgebra.h   ★ Eigen 集成入口 (详见第 5 节)
+    - gsConfig.h.in       配置模板
+    - gsExport.h.in       符号导出模板
+    - gsMath.h            数学基础
+
+  gsMatrix/      矩阵和向量 (Eigen 封装层)
+    - gsMatrix.h          密集矩阵  (继承 gsEigen::Matrix)
+    - gsVector.h          向量      (继承 gsEigen::Matrix)
+    - gsSparseMatrix.h    稀疏矩阵  (继承 gsEigen::SparseMatrix)
+    - gsSparseVector.h    稀疏向量
+    - gsAsMatrix.h        矩阵视图
+    - gsPoint.h           点
+    - gsSparseSolver.h    稀疏求解器封装
+    - gsMatrixAddons.h        ★ Eigen MatrixBase 插件
+    - gsPlainObjectBaseAddons.h ★ Eigen PlainObjectBase 插件
+    - gsEigenDeclarations.h   前向声明 (BlockDiag, BlockTranspose 等)
+    - Adjugate.h          伴随矩阵操作
+    - BlockDiag.h         块对角矩阵
+    - BlockTranspose.h    块转置矩阵
+    - gsMatrixBlockView.h 块矩阵视图
+
+  gsNurbs/       B-spline 和 NURBS
+    - gsKnotVector.h      节点向量
+    - gsBSplineBasis.h    B-spline 基函数
+    - gsNurbsBasis.h      NURBS 基函数
+    - gsBSpline.h         B-spline 曲线/曲面
+    - gsNurbs.h           NURBS 曲线/曲面
+    - gsTensorBSpline.h   张量积 B-spline
+    - gsTensorNurbs.h     张量积 NURBS
+
+  gsTensor/      张量积操作 (维度无关)
+    - gsTensorBasis.h     张量积基函数
+    - gsTensorTools.h     张量工具
+
+  gsHSplines/    层次化 B-spline
+    - gsHBSplineBasis.h   层次化 B-spline 基
+    - gsTHBSplineBasis.h  截断层次化 B-spline 基
+    - gsHDomain.h         层次化域
+
+  gsMSplines/    流形样条
+
+  gsAssembler/   PDE 组装
+    - gsAssembler.h       组装器基类
+    - gsExprAssembler.h   表达式组装器
+
+  gsExpressions/ 表达式树
+    - gsExpressions.h     符号表达式求值
+
+  gsPde/         PDE 定义
+    - gsPde.h             PDE 基类
+    - gsBoundaryConditions.h 边界条件
+
+  gsSolver/      求解器
+    - gsIterativeSolver.h 迭代求解器
+    - gsLinearOperator.h  线性算子
+    - gsPreconditioner.h  预条件子
+
+  gsMultiGrid/   多重网格求解器
+  gsIeti/        IETI 域分解方法
+  gsOptimizer/   优化算法
+  gsDomain/      域迭代器
+  gsIO/          输入/输出
+  gsModeling/    几何建模操作
+  gsMesh2/       网格数据结构
+  gsParallel/    MPI 并行支持
+
+  gsUtils/       工具
+    - gsMesh/    网格工具子模块
+    - misc/      杂项 (DLL 入口, Python 绑定, PCH 等)
+
+================================================================================
+5. Eigen 集成机制
+================================================================================
+
+  ★ 这是库中最复杂的集成部分, 修改时需特别注意 ★
+
+  === 双模式系统 ===
+
+  由 CMake 选项 GISMO_USE_SYSTEM_EIGEN 控制:
+
+  ┌─────────────────────────────────────────────────────────────────┐
+  │ 模式 A: 内置 Eigen (默认, GISMO_USE_SYSTEM_EIGEN=OFF)         │
+  ├─────────────────────────────────────────────────────────────────┤
+  │ 位置: external/gsEigen/                                        │
+  │ 机制: #define Eigen gsEigen (包含前生效, 包含后 #undef)        │
+  │ 效果: Eigen 源码中 namespace Eigen → namespace gsEigen          │
+  │ 包含: #include <gsEigen/Core> (从 external/ 目录解析)          │
+  │ 优点: 版本兼容保证, 可自定义修改 Eigen 源码                    │
+  └─────────────────────────────────────────────────────────────────┘
+
+  ┌─────────────────────────────────────────────────────────────────┐
+  │ 模式 B: 系统 Eigen (GISMO_USE_SYSTEM_EIGEN=ON)                │
+  ├─────────────────────────────────────────────────────────────────┤
+  │ 查找: find_package(Eigen3 3.3 REQUIRED)                        │
+  │ 机制: namespace gsEigen = Eigen; (命名空间别名)                │
+  │ 包含: #include <Eigen/Core> (从系统路径解析)                   │
+  │ 优点: 与其他使用 Eigen 的库无冲突                              │
+  │ 注意: 内置 Eigen 的 G+Smo 定制扩展不可用 (见第 12 节)         │
+  └─────────────────────────────────────────────────────────────────┘
+
+  === 核心文件: gsLinearAlgebra.h ===
+
+  处理流程:
+    1. 定义 eigen_assert → 使用 GISMO_ASSERT (抛异常而非 abort)
+    2. 定义 Eigen 插件宏:
+       - EIGEN_MATRIXBASE_PLUGIN = <gsMatrix/gsMatrixAddons.h>
+       - EIGEN_PLAINOBJECTBASE_PLUGIN = <gsMatrix/gsPlainObjectBaseAddons.h>
+    3. 根据模式包含 Eigen 头文件
+    4. 包含 G+Smo 扩展: Adjugate.h, BlockDiag.h, BlockTranspose.h
+    5. 可选包含: SuperLUSupport, PardisoSupport, PaStiXSupport
+    6. 定义命名空间打开/关闭宏:
+       - GISMO_EIGEN_OPEN_NAMESPACE  → namespace Eigen { (系统) 或 namespace gsEigen { (内置)
+       - GISMO_EIGEN_CLOSE_NAMESPACE → }
+    7. 提供 gsIncompleteLUT wrapper (仅系统 Eigen 模式)
+
+  === 命名空间问题 ===
+
+  C++ 不允许通过命名空间别名来重新打开命名空间, 因此:
+    - 使用系统 Eigen 时: gsEigen 是别名, 不能写 namespace gsEigen { ... }
+    - 解决方案: GISMO_EIGEN_OPEN_NAMESPACE / GISMO_EIGEN_CLOSE_NAMESPACE 宏
+    - 使用位置: gsMatrix.h (traits 特化), gsSparseMatrix.h (traits 特化)
+
+  === 插件机制 ===
+
+  Eigen 支持通过宏向核心类添加成员方法:
+    - EIGEN_MATRIXBASE_PLUGIN      → gsMatrix/gsMatrixAddons.h
+    - EIGEN_PLAINOBJECTBASE_PLUGIN → gsMatrix/gsPlainObjectBaseAddons.h
+
+  ★ 注意: 插件宏必须在 Eigen 首次被 #include 之前定义.
+    如果其他代码先包含了 Eigen, 插件将不生效.
+
+  === gsIncompleteLUT wrapper (系统 Eigen 专用) ===
+
+  内置 Eigen 的 IncompleteLUT 有 G+Smo 自定义方法:
+    - factors()                  → 返回 LU 分解结果 (m_lu)
+    - fillReducingPermutation()  → 返回填充缩减置换 (m_P)
+    - inversePermutation()       → 返回逆置换 (m_Pinv)
+
+  系统 Eigen 没有这些. 解决方案: gismo::gsIncompleteLUT<T> 通过继承
+  访问 protected 成员提供相同接口. 定义在 gsLinearAlgebra.h 中.
+
+  === Eigen 配置选项 (gsConfig.h.in, 必须在 Eigen 包含前定义) ===
+
+    EIGEN_DEFAULT_DENSE_INDEX_TYPE   = index_t
+    EIGEN_DEFAULT_SPARSE_INDEX_TYPE  = index_t
+    EIGEN_DEFAULT_TO_COL_MAJOR       (列优先存储)
+    EIGEN_NO_STATIC_ASSERT           (运行时断言, 加速编译)
+    EIGEN_USE_MKL_ALL                (可选, Intel MKL 加速)
+    EIGEN_DONT_VECTORIZE             (可选, 禁用 SIMD)
+
+================================================================================
+6. 外部依赖 (external/)
+================================================================================
+
+  === 始终包含的依赖 ===
+
+  gsEigen/           Eigen 线性代数库 (gsEigen 命名空间)
+    - 完整 Eigen 3.x 结构
+    - 含 G+Smo 定制修改 (见第 12 节)
+    - GISMO_USE_SYSTEM_EIGEN=ON 时不使用
+
+  unsupported/Eigen/ Eigen 非官方模块 (G+Smo 专用)
+    - MPQClassSupport    GMP mpq_class 支持
+    - MPQClassExtra      GMP 额外操作
+    - MPRealSupport      MPFR mpreal 支持
+    - SparseExtra        稀疏矩阵扩展
+
+  zlib/              压缩库
+    - 如果系统未找到 ZLIB 则使用内置版本
+    - 编译为 OBJECT 库, 合并到 gismo_custom_EXTENSIONS
+
+  gzstream/          gzip 流封装
+    - 依赖 zlib
+    - 编译为 OBJECT 库, 合并到 gismo_custom_EXTENSIONS
+
+  rapidxml/          XML 解析 (header-only)
+    - rapidxml.hpp, rapidxml_print.hpp
+
+  tclap/             命令行参数解析 (header-only)
+
+  === 可选外部依赖 (通过 CMake 选项启用) ===
+
+  SuperLU         (GISMO_WITH_SUPERLU=ON)
+  Pardiso/MKL     (GISMO_WITH_PARDISO=ON)
+  PaStiX          (GISMO_WITH_PASTIX=ON)
+  Taucs           (GISMO_WITH_TAUCS=ON)
+  Umfpack         (GISMO_WITH_UMFPACK=ON)
+  MPI             (GISMO_WITH_MPI=ON)
+  pybind11        (GISMO_WITH_PYBIND11=ON)
+
+  === 其他 header-only 文件 ===
+
+  eiquadprog.hpp     二次规划求解器
+  gdcpp.h            几何微分
+  lsqcpp.h           最小二乘
+  gsAutoDiff.h       自动微分 (GISMO_WITH_ADIFF=ON)
+  exprtk*.hpp        表达式模板库 (含 GMP/MPFR/AD 适配)
+
+================================================================================
+7. 可选模块系统 (optional/)
+================================================================================
+
+  === 工作机制 ===
+
+  1. submodules.txt 中列出需要的模块
+  2. GISMO_OPTIONAL CMake 变量收集模块列表
+  3. gismo_custom_fetch_module() 函数:
+     a. 检查 optional/{MODULE}/CMakeLists.txt 是否存在
+     b. 不存在则从 github.com/gismo/{MODULE} 克隆
+     c. 调用 gismo_custom_add_extension() 将模块加入构建
+  4. 每个模块可以:
+     - 添加头文件到 GISMO_INCLUDE_DIRS
+     - 添加 OBJECT 库到 gismo_custom_EXTENSIONS
+     - 添加链接库到 gismo_custom_LINKER
+  5. 生成 gsConfigExt.h 定义 {MODULE}_ENABLED 宏
+
+  === 可选模块列表 ===
+
+  gsCoDiPack       自动微分 (CoDiPack)
+  gsHLBFGS         L-BFGS 优化
+  gsIpOpt          IpOpt 非线性求解器
+  gsJSON           JSON I/O
+  gsMultiPrecision 多精度支持
+  gsOpenCascade    OpenCascade CAD 内核
+  gsOpennurbs      Open Nurbs 格式
+  gsOptim          优化算法 (从 GitHub 获取)
+  gsParasolid      Parasolid 内核
+  gsSpectra        谱方法 / 特征值求解
+  gsTrilinos       Trilinos 线性代数
+  gsUniversal      Universal 数制 (Posit 类型)
+  gsXBraid         XBraid 时间并行
+
+  === 添加新模块的方法 ===
+
+  1. 在 optional/ 下创建 MODULE_NAME/ 目录
+  2. 创建 CMakeLists.txt, 使用:
+     - ${gismo_custom_externals} 引用 external/ 路径
+     - ${gismo_custom_SOURCE_DIR} 引用项目根目录
+     - gismo_custom_EXTENSIONS 添加编译产物
+     - gismo_custom_LINKER 添加链接库
+  3. 在 submodules.txt 或 GISMO_OPTIONAL 中注册
+
+================================================================================
+8. 插件系统 (plugins/)
+================================================================================
+
+  gsAxel/              Axel CAD 工具集成
+    - GISMO_PLUGIN_AXL=ON 启用
+    - 链接 gismo_custom_static
+
+  gsMex/               MATLAB/Octave 绑定
+    - GISMO_BUILD_MEX=ON 启用
+
+  RhinoTHBSplines/     Rhinoceros 3D CAD 插件
+    - GISMO_PLUGIN_RHINO=ON 启用
+    - 子项目: THBSplines, GismoSupport, GismoImport, GismoExport
+
+  所有插件通过 add_custom_target(plugins) 聚合.
+
+================================================================================
+9. 模板实例化与符号导出机制
+================================================================================
+
+  === 三种构建模式 ===
+
+  模式 1: 纯模板 (GISMO_BUILD_LIB=OFF)
+    - 所有 .hpp 文件直接包含在 .h 文件后
+    - 每个编译单元自行实例化模板
+    - 无需链接, 但编译慢
+
+  模式 2: 共享库 (GISMO_BUILD_LIB=ON)
+    - *_.cpp 文件显式实例化模板 (仅 real_t 类型)
+    - 客户端使用 extern template 声明
+    - 快速编译
+
+  模式 3: 多精度 (GISMO_EXTRA_INSTANCE 列表)
+    - 为额外类型创建独立 OBJECT 库
+    - 编译时 -Dreal_t={type}
+
+  === 关键宏 (gsExport.h.in) ===
+
+  符号可见性:
+    gismo_custom_EXPORTS 定义时 → GISMO_EXPORT = __declspec(dllexport) 或 __attribute__((visibility("default")))
+    gismo_custom_STATIC 定义时  → GISMO_EXPORT = (空)
+    都不定义时 (客户端)       → GISMO_EXPORT = __declspec(dllimport)
+
+  模板实例化:
+    CLASS_TEMPLATE_INST    = template class GISMO_EXPORT
+    EXTERN_CLASS_TEMPLATE  = extern template class GISMO_IMPORT
+    STRUCT_TEMPLATE_INST   = template struct GISMO_EXPORT
+    EXTERN_STRUCT_TEMPLATE = extern template struct GISMO_IMPORT
+
+  === 典型模式 (以 gsMyClass 为例) ===
+
+  gsMyClass.h:
+    class gsMyClass { ... };                    // 声明
+    #ifdef GISMO_BUILD_LIB
+      EXTERN_CLASS_TEMPLATE gsMyClass<real_t>;  // extern template (客户端跳过实例化)
+    #else
+      #include "gsMyClass.hpp"                  // 纯模板模式: 包含定义
+    #endif
+
+  gsMyClass.hpp:
+    // 模板方法实现
+
+  gsMyClass_.cpp (实例化文件, 文件名以 _ 结尾):
+    #define gsMyClass_EXPORT
+    #include "gsMyClass.h"
+    #include "gsMyClass.hpp"
+    namespace gismo {
+      CLASS_TEMPLATE_INST gsMyClass<real_t>;    // 显式实例化
+    }
+
+================================================================================
+10. 关键头文件说明
+================================================================================
+
+  src/gismo.h
+    客户端的唯一入口. #include <gismo.h> 即可使用全部功能.
+    按顺序包含所有核心模块头文件.
+
+  src/gsCore/gsConfig.h.in → gsConfig.h (CMake 生成)
+    定义版本号、系数类型、索引类型、构建标志.
+    Eigen 配置选项 (必须在 Eigen include 前定义).
+
+  src/gsCore/gsExport.h.in → gsExport.h (CMake 生成)
+    符号导出/导入宏 (GISMO_EXPORT, GISMO_IMPORT).
+    模板实例化宏.
+    使用 @PROJECT_NAME@ 自动替换为 gismo_custom.
+
+  src/gsCore/gsLinearAlgebra.h
+    ★ Eigen 集成的核心文件.
+    根据 GISMO_USE_SYSTEM_EIGEN 选择内置或系统 Eigen.
+    定义 GISMO_EIGEN_OPEN_NAMESPACE / GISMO_EIGEN_CLOSE_NAMESPACE.
+    提供 gsIncompleteLUT wrapper (系统 Eigen 模式).
+
+  src/gsMatrix/gsEigenDeclarations.h
+    Eigen 命名空间内的前向声明 (BlockDiag, BlockTranspose, adjugate_impl).
+    使用 namespace Eigen (内置模式下被宏替换为 gsEigen).
+
+  src/gsCore/gsMath.h
+    基础数学函数和类型定义.
+    typedef GISMO_COEFF_TYPE real_t;
+    typedef GISMO_INDEX_TYPE index_t;
+
+  src/gsCore/gsForwardDeclarations.h
+    所有 gismo 类的前向声明.
+    条件包含 GMP/MPFR/Universal 头文件.
+
+================================================================================
+11. 重要 CMake 变量一览
+================================================================================
+
+  === 项目级变量 (gismo_custom_ 前缀) ===
+
+  gismo_custom_VERSION          版本号 (25.07.0)
+  gismo_custom_VERSION_MAJOR    主版本 (25)
+  gismo_custom_VERSION_MINOR    次版本 (07)
+  gismo_custom_VERSION_PATCH    补丁版本 (0)
+  gismo_custom_SOURCE_DIR       项目源码根目录
+  gismo_custom_BINARY_DIR       项目构建目录
+  gismo_custom_MODULES          所有 OBJECT 库列表
+  gismo_custom_SOURCES          额外源文件
+  gismo_custom_EXTENSIONS       外部扩展 OBJECT 库
+  gismo_custom_LINKER           额外链接库
+  gismo_custom_externals        external/ 目录路径
+
+  === GISMO_ 前缀选项 (大写) ===
+
+  GISMO_VERSION                 版本号 (= gismo_custom_VERSION)
+  GISMO_INCLUDE_DIRS            所有 include 路径
+  GISMO_COEFF_TYPE              系数类型 (默认 double)
+  GISMO_INDEX_TYPE              索引类型 (默认 int)
+  GISMO_SHORT_TYPE              短索引类型 (默认 int)
+  GISMO_BUILD_LIB               是否构建共享库 (默认 ON)
+  GISMO_BUILD_EXAMPLES          是否构建示例 (默认 ON)
+  GISMO_BUILD_UNITTESTS         是否构建测试 (默认 OFF)
+  GISMO_USE_SYSTEM_EIGEN        是否使用系统 Eigen (默认 OFF)
+  GISMO_OPTIONAL                可选模块列表
+  GISMO_DATA_DIR                数据目录路径
+
+  === 编译定义 ===
+
+  gismo_custom_EXPORTS          共享库导出模式
+  gismo_custom_STATIC           静态库模式
+  GISMO_BUILD_LIB               库构建模式 (控制 extern template)
+
+================================================================================
+12. 内置 Eigen 的 G+Smo 定制修改
+================================================================================
+
+  内置 Eigen (external/gsEigen/) 相比标准 Eigen 有以下 G+Smo 定制修改.
+  使用系统 Eigen 时这些修改不可用, 需要通过 wrapper 或条件编译处理.
+
+  ★ 修改代码均以 "// G+Smo" 注释标记 ★
+
+  === IncompleteLUT.h ===
+  位置: gsEigen/src/IterativeLinearSolvers/IncompleteLUT.h
+  修改: 添加了 3 个 public 方法:
+    - factors()                  返回 m_lu (protected 成员)
+    - fillReducingPermutation()  返回 m_P
+    - inversePermutation()       返回 m_Pinv
+  影响: pMultiGrid_example.cpp 使用了这些方法
+  解决: 系统 Eigen 模式下用 gsIncompleteLUT wrapper 代替
+
+  === PardisoSupport.h ===
+  位置: gsEigen/src/PardisoSupport/PardisoSupport.h
+  修改:
+    - 注释掉 #include <mkl_pardiso.h>, 改用 extern "C" 声明
+    - 添加 setParam(int, int) 方法
+    - 添加 pardiso_run_selector<long long int> 特化 (MKL 模式)
+    - 注释掉 StorageIndex 大小断言
+  影响: 使用 GISMO_WITH_PARDISO 时
+
+  === CoreEvaluators.h ===
+  位置: gsEigen/src/Core/CoreEvaluators.h
+  修改: 移除 m_arg 的 const 修饰
+
+  === NullaryFunctors.h ===
+  位置: gsEigen/src/Core/functors/NullaryFunctors.h
+  修改: LinSpaced functor 中 m_use_divisor 计算条件调整
+
+  === SparseSelfAdjointView.h ===
+  位置: gsEigen/src/SparseCore/SparseSelfAdjointView.h
+  修改: 临时矩阵存储顺序调整
+
+  === unsupported/Eigen/ (G+Smo 专用文件) ===
+  位置: external/unsupported/Eigen/
+  这些文件不在标准 Eigen 中, 是 G+Smo 自有的:
+    - MPQClassSupport    mpq_class 的 Eigen 集成
+    - MPQClassExtra      mpq_class 额外数学操作
+    - MPRealSupport      mpfr::mpreal 的 Eigen 集成 (可能覆盖系统版本)
+    - SparseExtra        稀疏矩阵扩展
+
+================================================================================
+  文档结束
+================================================================================

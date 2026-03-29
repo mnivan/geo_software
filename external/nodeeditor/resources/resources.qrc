@@ -1,0 +1,20 @@
+ <RCC version="1.0">
+    <qresource>
+        <file>DefaultStyle.json</file>
+        <file>convert.png</file>
+        <file>Auto_Checked.svg</file>
+        <file>Auto_Default.svg</file>
+        <file>Auto_Hover.svg</file>
+        <file>Render_Checked.svg</file>
+        <file>Render_Default.svg</file>
+        <file>Render_Hover.svg</file>
+        <file>Reset_Click.svg</file>
+        <file>Reset_Default.svg</file>
+        <file>Reset_Hover.svg</file>
+        <file>Sim_Checked.svg</file>
+        <file>Sim_Default.svg</file>
+        <file>Sim_Hover.svg</file>
+        <file>GPU_Hover.svg</file>
+        <file>GPU_Default.svg</file>
+    </qresource>
+</RCC>
